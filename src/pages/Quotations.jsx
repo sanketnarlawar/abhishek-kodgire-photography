@@ -20,6 +20,8 @@ const balanceOf = (q) => Math.max(0, (Number(q.total) || 0) - receivedOf(q))
 
 // Draft quotations can't take payments; approved ones move Unpaid → Partially Paid → Paid.
 const PAYMENT_STATUSES = ['Draft', 'Unpaid', 'Partially Paid', 'Paid']
+const APPROVED_PAYMENT_STATUSES = ['Unpaid', 'Partially Paid', 'Paid']
+const TABS = ['Draft', 'Approved']
 
 const paymentStatusOf = (q) => {
   if (normalizeQuotationStatus(q.status) !== 'Approved') return 'Draft'
@@ -70,6 +72,7 @@ export default function Quotations() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
+  const [tab, setTab] = useState('Draft')
   const [photographers, setPhotographers] = useState([])
   const [assignFor, setAssignFor] = useState(null)
 
@@ -113,14 +116,24 @@ export default function Quotations() {
     setAssignFor(null)
   }
 
+  const tabCounts = useMemo(() => {
+    const counts = { Draft: 0, Approved: 0 }
+    quotations.forEach((q) => {
+      counts[normalizeQuotationStatus(q.status) === 'Approved' ? 'Approved' : 'Draft'] += 1
+    })
+    return counts
+  }, [quotations])
+
   const filtered = useMemo(
     () =>
       quotations.filter((q) => {
+        const isApproved = normalizeQuotationStatus(q.status) === 'Approved'
+        if (isApproved !== (tab === 'Approved')) return false
         const matchesStatus = statusFilter === 'All' || paymentStatusOf(q) === statusFilter
         const haystack = `${q.quotation_number} ${q.client?.name || ''} ${q.event_type || ''}`.toLowerCase()
         return matchesStatus && haystack.includes(search.toLowerCase())
       }),
-    [quotations, search, statusFilter]
+    [quotations, search, statusFilter, tab]
   )
 
   const table = useSortPaginate(filtered, { initialKey: 'issue_date', initialDir: 'desc', pageSize: 10, getValue })
@@ -137,19 +150,48 @@ export default function Quotations() {
         }
       />
 
-      <div className="mb-4 flex flex-wrap gap-3">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <div
+          role="group"
+          aria-label="Quotation status"
+          className="inline-flex rounded-lg border border-gray-300 bg-white p-0.5 text-sm font-medium dark:border-gray-600 dark:bg-gray-800"
+        >
+          {TABS.map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => {
+                setTab(t)
+                setStatusFilter('All')
+                table.setPage(1)
+              }}
+              aria-pressed={tab === t}
+              className={`rounded-md px-3 py-1.5 transition ${
+                tab === t
+                  ? t === 'Approved'
+                    ? 'bg-green-600 text-white shadow-sm'
+                    : 'bg-gray-700 text-white shadow-sm dark:bg-gray-500'
+                  : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700'
+              }`}
+            >
+              {t} ({tabCounts[t]})
+            </button>
+          ))}
+        </div>
         <input
           className="input max-w-sm"
           placeholder="Search by number, client, event…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <select className="input max-w-[180px]" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-          <option>All</option>
-          {PAYMENT_STATUSES.map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
+        {tab === 'Approved' && (
+          <select className="input max-w-[180px]" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option>All</option>
+            {APPROVED_PAYMENT_STATUSES.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        )}
       </div>
 
       {loading ? (
@@ -157,14 +199,16 @@ export default function Quotations() {
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={QuoteIcon}
-          title={search || statusFilter !== 'All' ? 'No matching quotations' : 'No quotations yet'}
+          title={search || statusFilter !== 'All' ? 'No matching quotations' : `No ${tab.toLowerCase()} quotations`}
           description={
             search || statusFilter !== 'All'
               ? 'Try changing your search or status filter.'
-              : 'Build a quote for a client and convert it into an invoice once accepted.'
+              : tab === 'Approved'
+                ? 'Quotations appear here once you mark them Approved.'
+                : 'Build a quote for a client and convert it into an invoice once accepted.'
           }
           action={
-            !(search || statusFilter !== 'All') && (
+            !(search || statusFilter !== 'All') && tab === 'Draft' && (
               <Link to="/quotations/new" className="btn-primary">
                 <PlusIcon /> New Quotation
               </Link>

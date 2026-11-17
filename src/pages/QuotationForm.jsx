@@ -121,7 +121,7 @@ export default function QuotationForm() {
     client_id: '',
     phone: '',
     billing_address: '',
-    event_type: 'Wedding',
+    event_type: '',
     event_date: '',
     issue_date: today(),
     total: '',
@@ -157,7 +157,7 @@ export default function QuotationForm() {
             client_id: data.client_id || '',
             phone: details.phone || clientObj?.phone || '',
             billing_address: details.billing_address || clientObj?.address || '',
-            event_type: data.event_type || 'Wedding',
+            event_type: data.event_type || '',
             event_date: data.event_date || '',
             issue_date: data.issue_date || today(),
             total: data.total || '',
@@ -257,6 +257,10 @@ export default function QuotationForm() {
     const effectiveName = trimmed || phone
     if (!form.client_id && !effectiveName) {
       notify('Please enter a Customer / Party name or phone number.', 'error')
+      return
+    }
+    if (!form.event_type.trim()) {
+      notify('Please select an event type.', 'error')
       return
     }
     const events = form.schedule
@@ -481,6 +485,7 @@ export default function QuotationForm() {
                       value={form.event_type}
                       onChange={(v) => setForm({ ...form, event_type: v })}
                       placeholder="Enter event type"
+                      emptyLabel="Select event type"
                       required
                     />
                   </div>
