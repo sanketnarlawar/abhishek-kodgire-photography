@@ -11,6 +11,7 @@ import { useToast } from '../contexts/ToastContext'
 import { useConfirm } from '../contexts/ConfirmContext'
 import { useSortPaginate } from '../lib/useSortPaginate'
 import { assignmentProgress } from '../lib/eventServices'
+import { getSavedQuotationFilters, saveQuotationFilters } from '../lib/quotationFilters'
 import { PlusIcon, TrashIcon, QuoteIcon, EditIcon, UserIcon, ArrowUpDownIcon } from '../components/icons'
 import { formatCurrency, formatDate, formatTime, quotationName, normalizeQuotationStatus } from '../lib/format'
 
@@ -70,11 +71,15 @@ export default function Quotations() {
   const confirm = useConfirm()
   const [quotations, setQuotations] = useState([])
   const [loading, setLoading] = useState(true)
-  const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState('All')
-  const [tab, setTab] = useState('Draft')
+  const [search, setSearch] = useState(() => getSavedQuotationFilters()?.search ?? '')
+  const [statusFilter, setStatusFilter] = useState(() => getSavedQuotationFilters()?.statusFilter ?? 'All')
+  const [tab, setTab] = useState(() => getSavedQuotationFilters()?.tab ?? 'Draft')
   const [photographers, setPhotographers] = useState([])
   const [assignFor, setAssignFor] = useState(null)
+
+  useEffect(() => {
+    saveQuotationFilters({ search, statusFilter, tab })
+  }, [search, statusFilter, tab])
 
   const load = () => {
     setLoading(true)

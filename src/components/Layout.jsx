@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useProfile } from '../contexts/ProfileContext'
 import GlobalSearch from './GlobalSearch'
 import { clearSavedInvoiceFilters } from '../lib/invoiceFilters'
+import { clearSavedQuotationFilters } from '../lib/quotationFilters'
 import logoBlack from '../images/logo-black.png'
 import logoWhite from '../images/logo-white.png'
 import {
@@ -60,6 +61,7 @@ export default function Layout({ children }) {
   // Invoice list filters survive only while moving within /invoices pages.
   useEffect(() => {
     if (!location.pathname.startsWith('/invoices')) clearSavedInvoiceFilters()
+    if (!location.pathname.startsWith('/quotations')) clearSavedQuotationFilters()
   }, [location.pathname])
 
   // Keyboard shortcuts: "/" focuses search, "n" opens a new invoice.
