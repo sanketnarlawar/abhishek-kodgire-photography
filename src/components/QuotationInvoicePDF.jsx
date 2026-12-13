@@ -40,6 +40,8 @@ const S = StyleSheet.create({
   invVal: { fontSize: 8 },
 
   sectionLabel: { fontSize: 9, fontWeight: 700, marginBottom: 3 },
+  deliverablesBox: { marginBottom: 8, paddingBottom: 6, borderBottomWidth: 0.5, borderColor: BORDER },
+  deliverableItem: { fontSize: 8, color: '#374151', lineHeight: 1.45, marginBottom: 1 },
   table: { marginBottom: 8 },
   th: { flexDirection: 'row', backgroundColor: ORANGE, paddingVertical: 5, paddingHorizontal: 4 },
   thText: { fontWeight: 700, color: '#ffffff', fontSize: 8 },
@@ -97,6 +99,7 @@ function ServiceColumns({ services }) {
 export default function QuotationInvoicePDF({ profile = {}, quotation = {}, client = {} }) {
   const details = quotation.details || {}
   const schedule = details.schedule || []
+  const deliverables = (details.deliverables || []).map((d) => String(d || '').trim()).filter(Boolean)
   const eventServices = schedule.some((ev) => (ev.services || []).length > 0)
   const flatServices = (quotation.items || []).map((it) => it.description).filter(Boolean)
   const payments = details.payments || []
@@ -194,6 +197,30 @@ export default function QuotationInvoicePDF({ profile = {}, quotation = {}, clie
                 <Text style={{ flex: 1, fontSize: 8 }}>{name}</Text>
               </View>
             ))}
+          </View>
+        ) : null}
+
+        {/* Deliverables */}
+        {deliverables.length > 0 ? (
+          <View style={S.deliverablesBox}>
+            <Text style={S.sectionLabel}>Deliverables</Text>
+            <View style={{ flexDirection: 'row' }}>
+              {[0, 1].map((colIdx) => {
+                const mid = Math.ceil(deliverables.length / 2)
+                const colItems = colIdx === 0 ? deliverables.slice(0, mid) : deliverables.slice(mid)
+                if (colItems.length === 0) return null
+                return (
+                  <View key={colIdx} style={{ flex: 1, paddingRight: colIdx === 0 ? 12 : 0 }}>
+                    {colItems.map((item, i) => (
+                      <Text key={i} style={S.deliverableItem}>
+                        {'\u2022  '}
+                        {item}
+                      </Text>
+                    ))}
+                  </View>
+                )
+              })}
+            </View>
           </View>
         ) : null}
 
