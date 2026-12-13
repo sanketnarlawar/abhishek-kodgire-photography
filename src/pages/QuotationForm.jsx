@@ -7,9 +7,18 @@ import ClientFormModal from '../components/ClientFormModal'
 import CustomerCombobox from '../components/CustomerCombobox'
 import EventScheduleEditor from '../components/EventScheduleEditor'
 import EventDeliveryEditor from '../components/EventDeliveryEditor'
+import DoubleBookingWarning from '../components/DoubleBookingWarning'
 import { PageLoader } from '../components/Loaders'
 import { ArrowLeftIcon } from '../components/icons'
 import { emptyEvent, newEventId, uniqueNames, serviceGroups, pruneAssignments } from '../lib/eventServices'
+import { listBookings } from '../lib/bookingService'
+import {
+  buildBookedDatesMap,
+  extractQuotationCalendarEvents,
+  syncEventDateOnScheduleChange,
+  syncScheduleOnEventDateChange,
+} from '../lib/calendarEvents'
+import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { useUnsavedGuard } from '../lib/useUnsavedGuard'
 import {
@@ -101,6 +110,7 @@ export default function QuotationForm() {
   const navigate = useNavigate()
   const isEdit = Boolean(id)
   const { notify } = useToast()
+  const { user } = useAuth()
 
   const [clients, setClients] = useState([])
   const [customerName, setCustomerName] = useState('')
@@ -109,6 +119,7 @@ export default function QuotationForm() {
   const [clientModalOpen, setClientModalOpen] = useState(false)
   const [savedServices, setSavedServices] = useState([])
   const [savedWorkflows, setSavedWorkflows] = useState([])
+  const [bookedByDate, setBookedByDate] = useState({})
 
   const baselineRef = useRef(null)
   // Photographer assignments are edited from the list page; keep them across form saves.
@@ -197,10 +208,32 @@ export default function QuotationForm() {
             ]).filter(Boolean)
           )
         })
+
+      // Load existing bookings and approved quotations for double-booking conflict warnings.
+      Promise.all([
+        listBookings(user?.id).catch(() => ({ data: [] })),
+        supabase
+          .from('quotations')
+          .select('id, quotation_number, event_type, event_date, status, details, client:clients(name)'),
+      ])
+        .then(async ([bookingRes, quotesRes]) => {
+          let quoteRows = quotesRes.data
+          if (quotesRes.error) {
+            const fallback = await supabase
+              .from('quotations')
+              .select('id, quotation_number, event_type, event_date, status, client:clients(name)')
+            quoteRows = fallback.data || []
+          }
+          const otherQuotes = (quoteRows || []).filter((q) => !isEdit || q.id !== id)
+          const quoteEvents = extractQuotationCalendarEvents(otherQuotes)
+          setBookedByDate(buildBookedDatesMap(bookingRes.data || [], quoteEvents))
+        })
+        .catch(() => {})
+
       setLoading(false)
     }
     init()
-  }, [id, isEdit])
+  }, [id, isEdit, user?.id])
 
   const total = Number(form.total) || 0
 
@@ -307,7 +340,12 @@ export default function QuotationForm() {
         }
       }
 
-      const earliestScheduled = events
+      const normalizedEvents =
+        events.length === 1 && form.event_date && !events[0].date
+          ? [{ ...events[0], date: form.event_date }]
+          : events
+
+      const earliestScheduled = normalizedEvents
         .map((r) => r.date)
         .filter(Boolean)
         .sort()[0]
@@ -329,7 +367,7 @@ export default function QuotationForm() {
           billing_address: form.billing_address.trim() || null,
           package_title: form.package_title.trim(),
           deliverables: splitLines(form.deliverables),
-          schedule: events,
+          schedule: normalizedEvents,
           service_delivery: extraServices,
           payments: form.payments
             .filter((r) => Number(r.amount) > 0)
@@ -337,7 +375,7 @@ export default function QuotationForm() {
           delivery: form.delivery.filter((r) => r.workflow?.trim()),
           assignments: pruneAssignments(
             assignmentsRef.current,
-            serviceGroups({ details: { schedule: events, service_delivery: extraServices }, items: activeItems })
+            serviceGroups({ details: { schedule: normalizedEvents, service_delivery: extraServices }, items: activeItems })
           ),
         },
       }
@@ -497,11 +535,24 @@ export default function QuotationForm() {
                   <input
                     type="date"
                     value={form.event_date}
-                    onChange={(e) => setForm({ ...form, event_date: e.target.value })}
+                    onChange={(e) => {
+                      const nextDate = e.target.value
+                      setForm((f) => ({
+                        ...f,
+                        event_date: nextDate,
+                        schedule: syncScheduleOnEventDateChange(f.event_date, nextDate, f.schedule),
+                      }))
+                    }}
                     className="mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 shadow-sm focus:border-brand-500 focus:outline-none dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
                   />
                 </div>
               </div>
+              {form.event_date && (
+                <DoubleBookingWarning
+                  entries={bookedByDate[form.event_date.slice(0, 10)]}
+                  className="mt-3"
+                />
+              )}
             </div>
           </div>
         </div>
@@ -514,9 +565,16 @@ export default function QuotationForm() {
           </div>
           <EventScheduleEditor
             schedule={form.schedule}
-            onChange={(schedule) => setForm((f) => ({ ...f, schedule }))}
+            onChange={(nextSchedule) =>
+              setForm((f) => ({
+                ...f,
+                schedule: nextSchedule,
+                event_date: syncEventDateOnScheduleChange(f.event_date, f.schedule, nextSchedule),
+              }))
+            }
             suggestions={DEFAULT_SERVICES}
             options={serviceOptions}
+            bookedByDate={bookedByDate}
           />
         </div>
 

@@ -11,6 +11,7 @@ import { useToast } from '../contexts/ToastContext'
 import { useConfirm } from '../contexts/ConfirmContext'
 import { useSortPaginate } from '../lib/useSortPaginate'
 import { assignmentProgress } from '../lib/eventServices'
+import { getQuotationDates } from '../lib/calendarEvents'
 import { getSavedQuotationFilters, saveQuotationFilters } from '../lib/quotationFilters'
 import { PlusIcon, TrashIcon, QuoteIcon, EditIcon, UserIcon, ArrowUpDownIcon } from '../components/icons'
 import { formatCurrency, formatDate, formatTime, quotationName, normalizeQuotationStatus } from '../lib/format'
@@ -44,7 +45,7 @@ const getValue = (q, key) => {
     case 'issue_date':
       return `${q.issue_date || ''}|${q.created_at || ''}`
     case 'event_date':
-      return q.event_date || ''
+      return getQuotationDates(q)[0] || ''
     case 'total':
       return Number(q.total) || 0
     case 'status':
@@ -252,7 +253,24 @@ export default function Quotations() {
                       <div>{formatDate(q.issue_date)}</div>
                       {q.created_at && <div className="text-xs text-gray-400 dark:text-gray-500">{formatTime(q.created_at)}</div>}
                     </td>
-                    <td className="px-4 py-3">{formatDate(q.event_date)}</td>
+                    <td className="px-4 py-3">
+                      {(() => {
+                        const dates = getQuotationDates(q)
+                        if (dates.length === 0) return '-'
+                        const primary = q.event_date ? String(q.event_date).slice(0, 10) : dates[0]
+                        const extra = dates.filter((d) => d !== primary)
+                        return (
+                          <div>
+                            <div>{formatDate(primary)}</div>
+                            {extra.length > 0 && (
+                              <div className="text-xs text-gray-400 dark:text-gray-500">
+                                +{extra.length} schedule {extra.length === 1 ? 'date' : 'dates'}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })()}
+                    </td>
                     <td className="px-4 py-3 text-right font-medium">{formatCurrency(q.total)}</td>
                     <td
                       className={`px-4 py-3 text-right font-medium ${

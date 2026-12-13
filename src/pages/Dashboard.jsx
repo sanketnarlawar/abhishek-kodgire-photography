@@ -16,6 +16,10 @@ import CountUp from '../components/CountUp'
 import DateField from '../components/DateField'
 import { useTheme } from '../contexts/ThemeContext'
 import { useProfile } from '../contexts/ProfileContext'
+import { useAuth } from '../contexts/AuthContext'
+import DashboardCalendar from '../components/DashboardCalendar'
+import { createBooking, deleteBooking, listBookings, updateBooking } from '../lib/bookingService'
+import { extractQuotationCalendarEvents } from '../lib/calendarEvents'
 import { formatCurrency, formatDate } from '../lib/format'
 import { IMAGES } from '../lib/images'
 import { InvoiceIcon, WalletIcon, ClockIcon, CalendarIcon } from '../components/icons'
@@ -118,10 +122,14 @@ function StatCard({ label, value, icon: Icon, tone = 'indigo', hint }) {
 export default function Dashboard() {
   const { theme } = useTheme()
   const { profile } = useProfile()
+  const { user } = useAuth()
   const [invoices, setInvoices] = useState([])
   const [payments, setPayments] = useState([])
   const [expenses, setExpenses] = useState([])
   const [events, setEvents] = useState([])
+  const [quotationsForCalendar, setQuotationsForCalendar] = useState([])
+  const [bookings, setBookings] = useState([])
+  const [bookingsLocalOnly, setBookingsLocalOnly] = useState(false)
   const [loading, setLoading] = useState(true)
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear())
   const [filterType, setFilterType] = useState('today')
@@ -175,26 +183,68 @@ export default function Dashboard() {
 
   useEffect(() => {
     const load = async () => {
-      const [inv, pay, exp, evt] = await Promise.all([
+      const todayStr = formatLocalYMD(new Date())
+      const [inv, pay, exp, evt, calQuotesRes, bookingRes] = await Promise.all([
         supabase.from('invoices').select('*, client:clients(name)').order('issue_date', { ascending: false }),
         supabase.from('payments').select('amount, payment_date, invoice_id'),
         supabase.from('expenses').select('amount, expense_date'),
         supabase
           .from('quotations')
           .select('id, event_type, event_date, status, client:clients(name)')
-          .gte('event_date', formatLocalYMD(new Date()))
+          .gte('event_date', todayStr)
           .neq('status', 'Rejected')
           .order('event_date', { ascending: true })
           .limit(50),
+        supabase
+          .from('quotations')
+          .select('id, quotation_number, event_type, event_date, status, details, client:clients(name)'),
+        listBookings(user?.id).catch(() => ({ data: [], localOnly: false })),
       ])
+
+      let calQuotesData = calQuotesRes.data
+      if (calQuotesRes.error) {
+        const fallback = await supabase
+          .from('quotations')
+          .select('id, quotation_number, event_type, event_date, status, client:clients(name)')
+        calQuotesData = fallback.data || []
+      }
+
       setInvoices(inv.data || [])
       setPayments(pay.data || [])
       setExpenses(exp.data || [])
       setEvents(evt.data || [])
+      setQuotationsForCalendar(calQuotesData || [])
+      setBookings(bookingRes.data || [])
+      setBookingsLocalOnly(Boolean(bookingRes.localOnly))
       setLoading(false)
     }
     load()
-  }, [])
+  }, [user?.id])
+
+  const handleAddBooking = async (payload) => {
+    const { data, localOnly } = await createBooking(payload, user?.id)
+    setBookings((prev) => [...prev, data])
+    setBookingsLocalOnly(Boolean(localOnly))
+  }
+
+  const handleUpdateBooking = async (id, payload) => {
+    const { data, localOnly } = await updateBooking(id, payload, user?.id)
+    if (data) {
+      setBookings((prev) => prev.map((b) => (b.id === id ? data : b)))
+    }
+    setBookingsLocalOnly(Boolean(localOnly))
+  }
+
+  const handleDeleteBooking = async (id) => {
+    const { localOnly } = await deleteBooking(id, user?.id)
+    setBookings((prev) => prev.filter((b) => b.id !== id))
+    setBookingsLocalOnly(Boolean(localOnly))
+  }
+
+  const calendarQuotationEvents = useMemo(
+    () => extractQuotationCalendarEvents(quotationsForCalendar),
+    [quotationsForCalendar]
+  )
 
   // Months that have any activity, newest first
   const availablePeriods = useMemo(() => {
@@ -567,35 +617,44 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <div className="card">
-          <div className="mb-4 flex items-center justify-between">
-            <h3 className="font-semibold">Upcoming Events</h3>
-            <Link to="/quotations" className="text-sm font-medium text-brand-600 hover:underline">
-              Show all
-            </Link>
-          </div>
-          {upcoming.length === 0 ? (
-            <p className="text-sm text-gray-500">No upcoming events. Add an event date to a quotation.</p>
-          ) : (
-            <ul className="space-y-3">
-              {upcoming.map((ev) => (
-                <li key={ev.id} className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <Link to={`/quotations/${ev.id}`} className="block truncate font-medium text-brand-600 hover:underline">
-                      {ev.client?.name || '-'}
-                    </Link>
-                    <p className="text-xs text-gray-500">
-                      {ev.event_type || 'Event'} · {formatDate(ev.event_date)}
-                    </p>
-                  </div>
-                  <span className="shrink-0 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">
-                    {daysAway(ev.event_date)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+        <DashboardCalendar
+          bookings={bookings}
+          quotationEvents={calendarQuotationEvents}
+          onAddBooking={handleAddBooking}
+          onUpdateBooking={handleUpdateBooking}
+          onDeleteBooking={handleDeleteBooking}
+          localOnly={bookingsLocalOnly}
+        />
+      </div>
+
+      <div className="mt-6 card">
+        <div className="mb-4 flex items-center justify-between">
+          <h3 className="font-semibold">Upcoming Events</h3>
+          <Link to="/quotations" className="text-sm font-medium text-brand-600 hover:underline">
+            Show all
+          </Link>
         </div>
+        {upcoming.length === 0 ? (
+          <p className="text-sm text-gray-500">No upcoming events. Add an event date to a quotation.</p>
+        ) : (
+          <ul className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {upcoming.map((ev) => (
+              <li key={ev.id} className="flex items-center justify-between gap-3 rounded-lg border border-gray-100 p-3 dark:border-gray-700/70">
+                <div className="min-w-0">
+                  <Link to={`/quotations/${ev.id}`} className="block truncate font-medium text-brand-600 hover:underline">
+                    {ev.client?.name || '-'}
+                  </Link>
+                  <p className="text-xs text-gray-500">
+                    {ev.event_type || 'Event'} · {formatDate(ev.event_date)}
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">
+                  {daysAway(ev.event_date)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   )

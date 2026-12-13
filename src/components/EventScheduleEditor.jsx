@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import ItemCombobox from './ItemCombobox'
+import DoubleBookingWarning from './DoubleBookingWarning'
 import { CalendarIcon, CloseIcon, CopyIcon, MapPinIcon, PlusIcon, TrashIcon } from './icons'
 import { emptyEvent, hasService } from '../lib/eventServices'
 
@@ -92,7 +93,7 @@ function ServicePicker({ services, onChange, suggestions, options, previousServi
 }
 
 // Event cards, each holding its own list of services.
-export default function EventScheduleEditor({ schedule, onChange, suggestions, options }) {
+export default function EventScheduleEditor({ schedule, onChange, suggestions, options, bookedByDate = {} }) {
   const update = (index, patch) => onChange(schedule.map((ev, i) => (i === index ? { ...ev, ...patch } : ev)))
   const remove = (index) => onChange(schedule.filter((_, i) => i !== index))
 
@@ -177,6 +178,10 @@ export default function EventScheduleEditor({ schedule, onChange, suggestions, o
                 />
               </div>
             </div>
+
+            {ev.date && (
+              <DoubleBookingWarning entries={bookedByDate[ev.date.slice(0, 10)]} />
+            )}
 
             <div>
               <label className={fieldLabel}>Services for this event</label>

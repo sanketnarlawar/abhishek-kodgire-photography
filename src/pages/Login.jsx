@@ -2,8 +2,34 @@ import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { Spinner } from '../components/Loaders'
-import { CameraIcon } from '../components/icons'
+import { CameraIcon, EyeIcon, EyeOffIcon } from '../components/icons'
 import { IMAGES } from '../lib/images'
+
+function PasswordField({ value, onChange, placeholder = '••••••••', minLength = 6, required = true }) {
+  const [visible, setVisible] = useState(false)
+  return (
+    <div className="relative">
+      <input
+        type={visible ? 'text' : 'password'}
+        required={required}
+        minLength={minLength}
+        className="input pr-10"
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((v) => !v)}
+        aria-label={visible ? 'Hide password' : 'Show password'}
+        title={visible ? 'Hide password' : 'Show password'}
+        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-gray-400 transition hover:text-gray-600 dark:hover:text-gray-200"
+      >
+        {visible ? <EyeOffIcon width={17} height={17} /> : <EyeIcon width={17} height={17} />}
+      </button>
+    </div>
+  )
+}
 
 export default function Login() {
   const { user, signIn, signUp, resetPassword, updatePassword, passwordRecovery } = useAuth()
@@ -120,28 +146,20 @@ export default function Login() {
                   </button>
                 )}
               </div>
-              <input
-                type="password"
-                required
-                minLength={6}
-                className="input"
+              <PasswordField
+                key={`pw-${view}`}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
               />
             </div>
           )}
           {view === 'reset' && (
             <div>
               <label className="label">Confirm new password</label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                className="input"
+              <PasswordField
+                key="pw-confirm"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="••••••••"
               />
             </div>
           )}
